@@ -1,0 +1,64 @@
+name: Build NuRead for Windows (with AAX)
+
+# Manual-only: this workflow needs the Avid AAX SDK, which is confidential
+# under Sonny's Avid developer agreement. The SDK is NEVER committed to this
+# repo and never included in the uploaded artefacts. It is fetched at build
+# time from a SEPARATE PRIVATE repo (see SDK DELIVERY below) onto the
+# throwaway GitHub runner, used for the compile, and discarded with the
+# runner.
+#
+# SDK DELIVERY (one-time setup per repo):
+#   1. The PRIVATE GitHub repo nuworldinc/aax-sdk-private holds the SDK zip
+#      as a Release asset (release tag: aax-sdk-2.10.0, asset name:
+#      aax-sdk-2-10-0.zip).
+#   2. THIS repo needs a fine-grained access token that can READ that one
+#      private repo (Contents: Read-only), saved in THIS repo's secrets as
+#      AAX_SDK_TOKEN. (The token exists today only in the old NuVox repo and
+#      the NuMic repo; every other plug-in repo still needs it added.)
+#   3. If the private repo name differs, update AAX_SDK_REPO below.
+#
+# The output .aaxplugin is UNSIGNED: it loads only in Pro Tools Developer
+# until it is PACE-signed (Eden tools via Avid, free, physical iLok 2+).
+
+on:
+  workflow_dispatch:
+
+env:
+  AAX_SDK_REPO: nuworldinc/aax-sdk-private
+  AAX_SDK_TAG: aax-sdk-2.10.0
+  AAX_SDK_ZIP: aax-sdk-2-10-0.zip
+
+jobs:
+  build-windows-aax:
+    runs-on: windows-2022
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@v4
+
+      - name: Fetch the AAX SDK from the private SDK repo (never committed here)
+        shell: pwsh
+        env:
+          GH_TOKEN: <redacted>
+        run: |
+          gh release download $env:AAX_SDK_TAG --repo $env:AAX_SDK_REPO --pattern $env:AAX_SDK_ZIP --dir $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP\$env:AAX_SDK_ZIP" -DestinationPath "$env:GITHUB_WORKSPACE\AAX_SDK_EXTRACT"
+          $sdk = Get-ChildItem "$env:GITHUB_WORKSPACE\AAX_SDK_EXTRACT" -Directory | Select-Object -First 1
+          "AAX_SDK_PATH=$($sdk.FullName)" >> $env:GITHUB_ENV
+
+      - name: Get JUCE 8.0.4 (the project expects it beside the NuRead folder)
+        shell: pwsh
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Build NuRead (VST3 + Standalone + AAX, Release)
+        shell: pwsh
+        working-directory: NuRead
+        run: ./build-windows-aax.ps1 -AaxSdkPath "$env:AAX_SDK_PATH"
+
+      - name: Upload the Windows build (plug-in outputs only — never the SDK)
+        uses: actions/upload-artifact@v4
+        with:
+          name: NuRead-Windows-AAX
+          path: |
+            NuRead/build-windows/NuRead_artefacts/Release/VST3/NuRead.vst3
+            NuRead/build-windows/NuRead_artefacts/Release/Standalone/NuRead.exe
+            NuRead/build-windows/NuRead_artefacts/Release/AAX/NuRead.aaxplugin
