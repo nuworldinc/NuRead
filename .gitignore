@@ -1,0 +1,11 @@
+# Build output
+build/
+build-windows/
+JUCE/
+
+# Avid AAX SDK — CONFIDENTIAL under Sonny's Avid developer agreement.
+# Never commit the SDK to this (public) repo, in any folder, under any name.
+AAX_SDK/
+AAX_SDK_EXTRACT/
+aax-sdk-*/
+**/aax-sdk-*/
